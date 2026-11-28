@@ -236,9 +236,16 @@ const SEED_CASES: HandoverReport[] = [
 const HandoverContext = createContext<HandoverContextValue | null>(null);
 
 export const HandoverProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const getBasePath = () => {
+    const raw = (typeof import.meta !== 'undefined' && (import.meta as any).env?.BASE_URL) || '/';
+    return raw.replace(/\/$/, '');
+  };
+
   const resolveInitialRoute = (): AppRoute => {
     if (typeof window === 'undefined') return 'paramedic';
-    const path = window.location.pathname.toLowerCase();
+    const params = new URLSearchParams(window.location.search);
+    const redirectedPath = params.get('p') || '';
+    const path = `${window.location.pathname} ${redirectedPath}`.toLowerCase();
     const hash = window.location.hash.toLowerCase();
 
     if (path.includes('test-speech') || hash.includes('test-speech') || path.includes('bench') || hash.includes('bench')) return 'test-speech';
@@ -258,7 +265,7 @@ export const HandoverProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     speechService.cancel();
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('voxrelay-stop-all-playback'));
-      window.history.pushState({}, '', `/${route}`);
+      window.history.pushState({}, '', `${getBasePath()}/${route}`);
     }
   }, []);
 
@@ -686,7 +693,13 @@ export const HandoverProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     networkManager
       .fetchReports()
       .then((reports) => {
-        setBackendError(null);
+        if (networkManager.isStaticPagesMode()) {
+          setBackendError(
+            'GitHub Pages Static Mode: Browser speech, local mic recording, clinical extraction, and same-browser multi-tab sync work locally. Cross-device WebSocket sync and SQLite storage require the FastAPI backend.'
+          );
+        } else {
+          setBackendError(null);
+        }
         if (reports && reports.length > 0) {
           reports.forEach((r) => seenEventKeysRef.current.add(`REPORT_CREATED:${r.id}`));
           setAllHospitalCases((prev) => {
@@ -1156,6 +1169,21 @@ export const HandoverProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         return queuedReport;
       }
 
+      if (networkManager.isStaticPagesMode()) {
+        const confirmedAtIso = new Date().toISOString();
+        const staticReport: HandoverReport = {
+          ...newReport,
+          status: 'RECEIVED_BY_HOSPITAL',
+          sentToServerAt: confirmedAtIso,
+          deliveredAt: confirmedAtIso,
+        };
+        setActiveReport(staticReport);
+        setAllHospitalCases((prev) => [staticReport, ...prev.filter((c) => c.id !== staticReport.id)]);
+        setSelectedCaseId(staticReport.id);
+        realtimeSync.broadcast('REPORT_CREATED', staticReport);
+        return staticReport;
+      }
+
       // Show SENDING until server confirms
       setActiveReport(newReport);
 
@@ -1277,6 +1305,27 @@ export const HandoverProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
       try {
         if (!isOffline) {
+          if (networkManager.isStaticPagesMode()) {
+            const localAckAt = new Date().toISOString();
+            setAllHospitalCases((prev) =>
+              prev.map((c) =>
+                c.id === targetId
+                  ? { ...c, status: 'ACKNOWLEDGED', acknowledgedAt: localAckAt, acknowledgedBy: 'Apex ER Team' }
+                  : c
+              )
+            );
+            if (activeReport?.id === targetId) {
+              setActiveReport((prev) =>
+                prev ? { ...prev, status: 'ACKNOWLEDGED', acknowledgedAt: localAckAt, acknowledgedBy: 'Apex ER Team' } : null
+              );
+            }
+            realtimeSync.broadcast('HOSPITAL_ACKNOWLEDGE', {
+              reportId: targetId,
+              acknowledgedAt: localAckAt,
+              acknowledgedBy: 'Apex ER Team',
+            });
+            return true;
+          }
           const res = await networkManager.acknowledgeReport(targetId, 'Apex ER Team');
           const serverAckAt = res?.report?.acknowledgedAt || new Date().toISOString();
           setAllHospitalCases((prev) =>
@@ -1369,6 +1418,32 @@ export const HandoverProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         if (isOffline) {
           setHospitalActionError('Cannot send hospital directive while offline.');
           return false;
+        }
+
+        if (networkManager.isStaticPagesMode()) {
+          const localReply: HospitalReply = {
+            id: 'rep_' + Date.now(),
+            reportId: targetId,
+            timestamp: new Date().toISOString(),
+            message: message.trim(),
+            category,
+            acknowledgedBy: 'Apex Trauma Bay Lead',
+          };
+          setAllHospitalCases((prev) =>
+            prev.map((c) => {
+              if (c.id === targetId) {
+                const exists = (c.hospitalReplies || []).some((r) => r.id === localReply.id);
+                if (exists) return c;
+                return { ...c, hospitalReplies: [...(c.hospitalReplies || []), localReply] };
+              }
+              return c;
+            })
+          );
+          if (activeReport?.id === targetId && currentRoute !== 'hospital') {
+            setHospitalBannerReply(localReply);
+          }
+          realtimeSync.broadcast('HOSPITAL_QUICK_REPLY', localReply);
+          return true;
         }
 
         const res = await networkManager.sendHospitalReply(targetId, message.trim(), category, 'Apex Trauma Bay Lead');

@@ -62,6 +62,14 @@ export class NetworkManager {
     return this.apiBaseUrl;
   }
 
+  public isStaticPagesMode(): boolean {
+    return (
+      typeof window !== 'undefined' &&
+      window.location.hostname.endsWith('github.io') &&
+      !this.apiBaseUrl
+    );
+  }
+
   public setCustomBackendUrl(httpUrl: string) {
     this.apiBaseUrl = httpUrl.replace(/\/$/, '');
     const wsProto = this.apiBaseUrl.startsWith('https') ? 'wss:' : 'ws:';
@@ -117,7 +125,10 @@ export class NetworkManager {
       return;
     }
 
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || this.isStaticPagesMode()) {
+      this.updateState('DISCONNECTED');
+      return;
+    }
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING) && this.clientRole === role) {
       return;
     }
@@ -478,6 +489,9 @@ export class NetworkManager {
   }
 
   public async fetchReports(): Promise<HandoverReport[]> {
+    if (this.isStaticPagesMode()) {
+      return [];
+    }
     const res = await fetch(`${this.apiBaseUrl}/api/reports`);
     if (!res.ok) {
       throw new Error(`Failed to fetch reports: HTTP ${res.status}`);

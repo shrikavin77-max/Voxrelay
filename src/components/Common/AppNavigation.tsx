@@ -34,7 +34,8 @@ export const AppNavigation: React.FC = () => {
 
   const handleOpenSecondaryWindow = (targetRoute: AppRoute) => {
     if (typeof window !== 'undefined') {
-      const url = `${window.location.origin}/${targetRoute}`;
+      const basePath = ((import.meta as any).env?.BASE_URL || '/').replace(/\/$/, '');
+      const url = `${window.location.origin}${basePath}/${targetRoute}`;
       window.open(url, '_blank', 'width=900,height=800,menubar=no,toolbar=no');
     }
   };

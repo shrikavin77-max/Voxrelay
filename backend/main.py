@@ -477,12 +477,14 @@ ASSETS_DIR = os.path.join(DIST_DIR, "assets")
 if os.path.isdir(DIST_DIR) and os.path.isfile(os.path.join(DIST_DIR, "index.html")):
     if os.path.isdir(ASSETS_DIR):
         app.mount("/assets", StaticFiles(directory=ASSETS_DIR), name="assets")
+        app.mount("/Voxrelay/assets", StaticFiles(directory=ASSETS_DIR), name="pages-assets")
 
     @app.get("/{full_path:path}")
     async def serve_spa(full_path: str):
         if full_path.startswith("api/") or full_path.startswith("ws/"):
             raise HTTPException(status_code=404, detail="Endpoint not found")
-        candidate = os.path.abspath(os.path.join(DIST_DIR, full_path))
-        if full_path and candidate.startswith(DIST_DIR + os.sep) and os.path.isfile(candidate):
+        rel_path = full_path[len("Voxrelay/"):] if full_path.startswith("Voxrelay/") else full_path
+        candidate = os.path.abspath(os.path.join(DIST_DIR, rel_path))
+        if rel_path and candidate.startswith(DIST_DIR + os.sep) and os.path.isfile(candidate):
             return FileResponse(candidate)
         return FileResponse(os.path.join(DIST_DIR, "index.html"))

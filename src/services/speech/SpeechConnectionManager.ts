@@ -70,9 +70,19 @@ export class SpeechConnectionManager {
       this.refreshQueueCount();
       audioStorageQueue.subscribe(() => this.refreshQueueCount());
 
-      this.checkServiceAvailability();
-      this.checkInterval = window.setInterval(() => this.checkServiceAvailability(), 20000);
+      if (!this.isStaticPagesMode()) {
+        this.checkServiceAvailability();
+        this.checkInterval = window.setInterval(() => this.checkServiceAvailability(), 20000);
+      }
     }
+  }
+
+  private isStaticPagesMode(): boolean {
+    return (
+      typeof window !== 'undefined' &&
+      window.location.hostname.endsWith('github.io') &&
+      !this.apiBase
+    );
   }
 
   public destroy(): void {

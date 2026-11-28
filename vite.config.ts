@@ -3,7 +3,8 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
 // https://vite.dev/config/
-export default defineConfig({
+export default defineConfig(({ command, isPreview }) => ({
+  base: command === 'serve' && !isPreview ? '/' : (process.env.VITE_BASE_PATH || '/Voxrelay/'),
   plugins: [
     react(),
     tailwindcss()
@@ -22,4 +23,4 @@ export default defineConfig({
       },
     },
   },
-})
+}))

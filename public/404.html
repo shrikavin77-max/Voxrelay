@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>VOXRELAY | Redirecting...</title>
+    <script>
+      (function () {
+        var l = window.location;
+        var base = '/Voxrelay';
+        var path = l.pathname;
+        if (path.toLowerCase().indexOf(base.toLowerCase()) === 0) {
+          var sub = path.slice(base.length) || '/';
+          l.replace(
+            l.protocol + '//' + l.host + base + '/?p=' + encodeURIComponent(sub) + (l.hash || '')
+          );
+        } else {
+          l.replace(l.protocol + '//' + l.host + base + '/');
+        }
+      })();
+    </script>
+  </head>
+  <body></body>
+</html>
