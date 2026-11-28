@@ -1,0 +1,64 @@
+# Logs & temporary files
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+tmp/
+*.tmp
+test_artifacts/
+
+# Dependencies & builds
+node_modules/
+dist/
+dist-ssr/
+build/
+
+# Python caches & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Environment secrets (keep .env.example template)
+.env
+.env.*
+!.env.example
+*.local
+
+# Local databases (patient handover records)
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Runtime audio uploads & private voice recordings
+backend/uploads/
+uploads/
+
+# Certificates & private keys
+*.pem
+*.key
+*.p12
+*.pfx
+
+# IDE & OS artifacts
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
