@@ -21,6 +21,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -34,6 +37,14 @@ jobs:
         run: npm run build
         env:
           VITE_BASE_PATH: /Voxrelay/
+
+      - name: Verify built dist artifact
+        run: |
+          test -f dist/index.html
+          test -f dist/404.html
+          ls -la dist/assets
+          grep -q '/Voxrelay/assets/' dist/index.html
+          ! grep -q '/src/main.tsx' dist/index.html
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
