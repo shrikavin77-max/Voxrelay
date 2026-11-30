@@ -31,7 +31,7 @@ export class SpeechManager {
   private isAudioRecording = false;
   private isStarting = false;
   private speechEncounteredError = false;
-  private currentLanguage: LanguageCode = 'ta-IN';
+  private currentLanguage: LanguageCode = 'en-IN';
   private latestAudioUrl: string | null = null;
   private latestAudioBlob: Blob | null = null;
   private latestAudioDuration = 0;
@@ -39,7 +39,7 @@ export class SpeechManager {
   private latestDiagnostics: SpeechDiagnostics = {
     provider: 'webspeech',
     providerName: 'Browser Web Speech API',
-    language: 'ta-IN',
+    language: 'en-IN',
     connectionStatus: 'idle',
     recognitionStarted: false,
     audioStarted: false,

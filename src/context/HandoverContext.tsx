@@ -101,6 +101,7 @@ interface HandoverContextValue {
       isTranscriptEdited?: boolean;
       overrideFields?: ExtractedReportFields;
       overrideData?: ExtractedClinicalData;
+      overrideSourceMappings?: SourceMappings;
     }
   ) => Promise<HandoverReport>;
   sendParamedicFollowUp: (text: string, category?: 'vitals' | 'treatment' | 'condition' | 'eta' | 'general') => Promise<void>;
@@ -280,7 +281,7 @@ export const HandoverProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, []);
 
   // Language & Voice State
-  const [language, setLanguageState] = useState<LanguageCode>('ta-IN');
+  const [language, setLanguageState] = useState<LanguageCode>('en-IN');
   const languageRef = useRef<LanguageCode>(language);
   const [isListening, setIsListening] = useState(false);
   const isSpeaking = false;
@@ -331,19 +332,33 @@ export const HandoverProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     ]);
     setAudioInputDevices(devs);
     setMicPermissionStatus(perm);
+    const currentSelected = audioRecorder.getSelectedDeviceId();
+    if (
+      currentSelected &&
+      devs.length > 0 &&
+      devs.some((d) => Boolean(d.deviceId)) &&
+      !devs.some((d) => d.deviceId === currentSelected)
+    ) {
+      audioRecorder.setSelectedDeviceId(null);
+      setSelectedMicDeviceId(null);
+    } else {
+      setSelectedMicDeviceId(currentSelected);
+    }
     const label = audioRecorder.getActiveDeviceLabel();
     if (label) setActiveMicLabel(label);
   }, []);
 
   const selectMicDevice = useCallback((id: string | null) => {
-    setSelectedMicDeviceId(id);
-    audioRecorder.setSelectedDeviceId(id);
+    const normalized = id && id.trim() ? id : null;
+    setSelectedMicDeviceId(normalized);
+    audioRecorder.setSelectedDeviceId(normalized);
   }, []);
 
   const runMicTest = useCallback(async () => {
     const res = await audioRecorder.runMicrophoneDiagnostic(1200);
     setActiveMicLabel(res.micLabel);
     setMicPermissionStatus(res.permissionStatus);
+    setSelectedMicDeviceId(audioRecorder.getSelectedDeviceId());
     setLastAudioMetrics({
       peakAmplitude: res.peak,
       rmsAmplitude: res.rms,
@@ -354,6 +369,19 @@ export const HandoverProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setAudioInputDevices(devs);
     return res;
   }, []);
+
+  useEffect(() => {
+    refreshAudioDevices().catch(() => {});
+    if (typeof navigator !== 'undefined' && navigator.mediaDevices?.addEventListener) {
+      const handleDeviceChange = () => {
+        refreshAudioDevices().catch(() => {});
+      };
+      navigator.mediaDevices.addEventListener('devicechange', handleDeviceChange);
+      return () => {
+        navigator.mediaDevices.removeEventListener('devicechange', handleDeviceChange);
+      };
+    }
+  }, [refreshAudioDevices]);
 
   const setSpeechError = useCallback((err: SpeechError | null) => {
     speechErrorRef.current = err;
@@ -479,7 +507,7 @@ export const HandoverProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const res = await speechConnectionManager.transcribeAudio(rec.blob, rec.language, {
         recordId: rec.id,
         durationSeconds: rec.durationSeconds,
-        isDemoOverride: isDemoMode,
+        isDemoOverride: false,
       });
       if (res.transcript) {
         updateLiveTranscript(res.transcript);
@@ -498,7 +526,7 @@ export const HandoverProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     } finally {
       setIsSpeechProcessing(false);
     }
-  }, [isDemoMode, setSpeechError, updateLiveTranscript]);
+  }, [setSpeechError, updateLiveTranscript]);
 
   const discardQueuedAudio = useCallback(async (recordId: string) => {
     await audioStorageQueue.delete(recordId);
@@ -1044,6 +1072,7 @@ export const HandoverProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         isTranscriptEdited?: boolean;
         overrideFields?: ExtractedReportFields;
         overrideData?: ExtractedClinicalData;
+        overrideSourceMappings?: SourceMappings;
       }
     ): Promise<HandoverReport> => {
       const cleanText = rawReportText.trim();
@@ -1066,7 +1095,7 @@ export const HandoverProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       };
 
       let parsedFields: ExtractedReportFields = options?.overrideFields || clinicalParser.createDefaultFields();
-      let sourceMappings: SourceMappings = {};
+      let sourceMappings: SourceMappings = options?.overrideSourceMappings || {};
       let priority: CasePriority = 'URGENT';
       let priorityReason = 'Rule-based flag: Acute emergency transport in progress';
       let preparations = clinicalParser.generateSuggestedPreparations(parsedData);
@@ -1078,6 +1107,11 @@ export const HandoverProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           });
           parsedData = parseResult.data;
           parsedFields = parseResult.fields;
+          sourceMappings = parseResult.sourceMappings;
+        } else if (!options?.overrideSourceMappings) {
+          const parseResult = clinicalParser.parseTranscript(cleanText, null, {
+            simulateFailure: options?.simulateFailure,
+          });
           sourceMappings = parseResult.sourceMappings;
         }
         const prioEval = clinicalParser.evaluatePriority(parsedData);
@@ -1198,6 +1232,10 @@ export const HandoverProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           ...serverReport,
           id: serverReport.id || newReport.id,
           clientMessageId,
+          sourceMappings:
+            serverReport.sourceMappings && Object.keys(serverReport.sourceMappings).length > 0
+              ? serverReport.sourceMappings
+              : newReport.sourceMappings,
           status: deliveryStatus,
           sentToServerAt: confirmedAtIso,
           deliveredAt: confirmedAtIso,
@@ -1549,9 +1587,10 @@ STATUS: ${report.status} (${report.priority})`;
     speechConnectionManager.resetTranscriptionStage();
     setRecordingDuration(0);
 
+    const activeLanguage = languageRef.current || language;
     const started = await speechManager.startListening(
       {
-        language,
+        language: activeLanguage,
         enableTanglishPostProcessing: true,
       },
       {
@@ -1593,6 +1632,12 @@ STATUS: ${report.status} (${report.priority})`;
       return;
     }
 
+    clearRecordedAudio();
+    const activeLabel = audioRecorder.getActiveDeviceLabel();
+    if (activeLabel) {
+      setActiveMicLabel(activeLabel);
+    }
+    setSelectedMicDeviceId(audioRecorder.getSelectedDeviceId());
     setIsListening(true);
 
     if (durationTrackerRef.current !== null) {
@@ -1606,7 +1651,7 @@ STATUS: ${report.status} (${report.priority})`;
         durationTrackerRef.current = null;
       }
     }, 400);
-  }, [language, setSpeechError, updateLiveTranscript]);
+  }, [language, clearRecordedAudio, setSpeechError, updateLiveTranscript]);
 
   const stopVoiceInput = useCallback(async () => {
     if (durationTrackerRef.current !== null) {
@@ -1638,6 +1683,11 @@ STATUS: ${report.status} (${report.priority})`;
 
       const capturedInfo = audioRecorder.getLastCapturedAudio();
       const currentText = liveTranscriptRef.current.trim();
+      const capturedMicLabel = capturedInfo?.micLabel || audioRecorder.getActiveDeviceLabel();
+      if (capturedMicLabel) {
+        setActiveMicLabel(capturedMicLabel);
+      }
+      setSelectedMicDeviceId(audioRecorder.getSelectedDeviceId());
       if (capturedInfo) {
         setLastAudioMetrics({
           peakAmplitude: capturedInfo.peakAmplitude ?? 0,
@@ -1645,51 +1695,45 @@ STATUS: ${report.status} (${report.priority})`;
           isSilent: !!capturedInfo.isSilent,
           isLowLevel: !!capturedInfo.isLowLevel,
         });
-        if (capturedInfo.micLabel) {
-          setActiveMicLabel(capturedInfo.micLabel);
-        }
       }
       refreshAudioDevices().catch(() => {});
 
+      const activeLanguage = languageRef.current || language;
       // Always persist the captured WAV draft in IndexedDB so it survives navigation and page refresh
       audioStorageQueue
-        .saveParamedicDraft(audio.blob, audio.duration, language, currentText)
+        .saveParamedicDraft(audio.blob, audio.duration, activeLanguage, currentText)
         .catch(() => {});
 
       if (capturedInfo?.isSilent && speechProviderType !== 'wispr_api') {
-        const micName = capturedInfo.micLabel || activeMicLabel || 'selected microphone';
-        const isVirtualOmen = /omen cam/i.test(micName);
+        const micName = capturedMicLabel || activeMicLabel || 'selected microphone';
         setSpeechError({
           type: 'no-speech',
           failureCategory: 'mic_failure',
           errorCode: 'digital-silence',
-          message: isVirtualOmen
-            ? `Microphone "${micName}" recorded pure digital silence (inactive virtual input).`
-            : `Microphone "${micName}" recorded digital silence (peak=${(capturedInfo.peakAmplitude ?? 0).toFixed(4)}).`,
-          suggestion: isVirtualOmen
-            ? 'Open ASR & Microphone Diagnostics below and switch the microphone to "Microphone Array (AMD Audio Device)".'
-            : 'Check Windows/Chrome mic mute/privacy settings or pick a different microphone in Diagnostics below.',
+          message: `Microphone "${micName}" recorded pure digital silence (peak=${(capturedInfo.peakAmplitude ?? 0).toFixed(4)}).`,
+          suggestion:
+            'Check your system/browser mic mute or privacy settings, or pick a different microphone in Diagnostics below.',
         });
       }
 
-      // Paid OpenAI Whisper / Server ASR is strictly optional — NEVER run it automatically in free Web Speech mode
+      // Paid OpenAI Whisper / Server ASR is strictly optional — NEVER run it automatically in free Web Speech mode or Demo Mode
       const shouldTryServerAsr =
-        speechProviderType !== 'wispr_api' &&
-        !capturedInfo?.isSilent &&
-        ((speechProviderType === 'whisper_bhashini' && hasServerAsrCredentials) || isDemoMode);
+        speechProviderType === 'whisper_bhashini' &&
+        hasServerAsrCredentials &&
+        !capturedInfo?.isSilent;
 
       if (shouldTryServerAsr) {
         setIsSpeechProcessing(true);
         try {
-          const res = await speechConnectionManager.transcribeAudio(audio.blob, language, {
+          const res = await speechConnectionManager.transcribeAudio(audio.blob, activeLanguage, {
             durationSeconds: audio.duration,
-            isDemoOverride: isDemoMode,
+            isDemoOverride: false,
             provider: speechProviderType,
           });
           if (res.transcript) {
             updateLiveTranscript(res.transcript);
             audioStorageQueue
-              .saveParamedicDraft(audio.blob, audio.duration, language, res.transcript)
+              .saveParamedicDraft(audio.blob, audio.duration, activeLanguage, res.transcript)
               .catch(() => {});
             setSpeechError(null);
           } else {
@@ -1718,7 +1762,7 @@ STATUS: ${report.status} (${report.priority})`;
       } else if (!currentText) {
         // Persist audio safely in IndexedDB queue as backup without fabricating any fake transcript!
         audioStorageQueue
-          .enqueue(audio.blob, audio.duration, language)
+          .enqueue(audio.blob, audio.duration, activeLanguage)
           .catch(() => {});
 
         // Preserve any specific error raised during listening (not-allowed, network, language-not-supported, audio-capture)
@@ -1749,7 +1793,7 @@ STATUS: ${report.status} (${report.priority})`;
               errorCode: latestDiag.exactErrorCode || (initFailed ? 'no-audio-start' : 'no-speech'),
               message: initFailed
                 ? `Voice audio was captured, but browser speech recognition failed to initialize (${latestDiag.exactErrorCode || 'onaudiostart did not fire'}).`
-                : `Voice audio was captured (${audio.duration.toFixed(1)}s WAV), and browser recognition ran for ${language}, but returned no recognized text.`,
+                : `Voice audio was captured (${audio.duration.toFixed(1)}s WAV), and browser recognition ran for ${activeLanguage}, but returned no recognized text.`,
               suggestion:
                 'Browser Web Speech requires internet access and Chrome/Edge support for the selected language. Play back your WAV recording below or type manually.',
             });
@@ -1757,7 +1801,7 @@ STATUS: ${report.status} (${report.priority})`;
         }
       }
     }
-  }, [language, isDemoMode, hasServerAsrCredentials, speechProviderType, activeMicLabel, refreshAudioDevices, setSpeechError, updateLiveTranscript]);
+  }, [language, hasServerAsrCredentials, speechProviderType, activeMicLabel, refreshAudioDevices, setSpeechError, updateLiveTranscript]);
 
   const loadDemoReport = useCallback(
     (customText?: string) => {

@@ -48,7 +48,7 @@ export class AudioRecorderService {
   private activeDeviceLabel = '';
 
   public setSelectedDeviceId(deviceId: string | null): void {
-    this.selectedDeviceId = deviceId || null;
+    this.selectedDeviceId = deviceId && deviceId.trim() && deviceId !== 'default' ? deviceId : null;
   }
 
   public getSelectedDeviceId(): string | null {
@@ -57,6 +57,40 @@ export class AudioRecorderService {
 
   public getActiveDeviceLabel(): string {
     return this.activeDeviceLabel;
+  }
+
+  private buildAudioConstraints(includeExactDevice = true): MediaTrackConstraints {
+    // Disable echoCancellation and WebRTC noiseSuppression so quiet microphones retain natural voice gain
+    const constraints: MediaTrackConstraints = {
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: true,
+    };
+    if (includeExactDevice && this.selectedDeviceId && this.selectedDeviceId !== 'default') {
+      constraints.deviceId = { exact: this.selectedDeviceId };
+    }
+    return constraints;
+  }
+
+  private async acquireAudioStream(): Promise<MediaStream> {
+    const constraints = this.buildAudioConstraints(true);
+    try {
+      return await navigator.mediaDevices.getUserMedia({ audio: constraints });
+    } catch (err: any) {
+      const errName = err?.name || '';
+      const isUnavailableSelectedDevice =
+        errName === 'OverconstrainedError' ||
+        errName === 'NotFoundError' ||
+        errName === 'DevicesNotFoundError' ||
+        errName === 'AbortError';
+      if (isUnavailableSelectedDevice && this.selectedDeviceId) {
+        this.selectedDeviceId = null;
+        return await navigator.mediaDevices.getUserMedia({
+          audio: this.buildAudioConstraints(false),
+        });
+      }
+      throw err;
+    }
   }
 
   public async getPermissionStatus(): Promise<'granted' | 'denied' | 'prompt' | 'unknown'> {
@@ -85,8 +119,8 @@ export class AudioRecorderService {
 
   /**
    * Captures a short live sample directly from the selected microphone and computes real PCM
-   * peak and RMS levels so quiet hardware or dead virtual devices (e.g. OMEN Cam & Voice)
-   * can be diagnosed accurately without faking mic activity.
+   * peak and RMS levels so quiet hardware or silent virtual devices can be diagnosed accurately
+   * without faking mic activity.
    */
   public async runMicrophoneDiagnostic(durationMs = 1200): Promise<MicDiagnosticResult> {
     if (this.isRecording || this.isStarting) {
@@ -118,30 +152,13 @@ export class AudioRecorderService {
     let testStream: MediaStream | null = null;
     let testCtx: AudioContext | null = null;
     try {
-      const constraints: MediaTrackConstraints = {
-        echoCancellation: false,
-        noiseSuppression: false,
-        autoGainControl: true,
-      };
-      if (this.selectedDeviceId) {
-        constraints.deviceId = { exact: this.selectedDeviceId };
-      }
-
-      try {
-        testStream = await navigator.mediaDevices.getUserMedia({ audio: constraints });
-      } catch (err: any) {
-        if (err?.name === 'OverconstrainedError' && this.selectedDeviceId) {
-          this.selectedDeviceId = null;
-          testStream = await navigator.mediaDevices.getUserMedia({
-            audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true },
-          });
-        } else {
-          throw err;
-        }
-      }
+      testStream = await this.acquireAudioStream();
 
       const track = testStream.getAudioTracks()[0];
-      const micLabel = track?.label || 'Default Microphone';
+      if (!track) {
+        throw new Error('No active microphone audio track available.');
+      }
+      const micLabel = track.label || 'Default Microphone';
       this.activeDeviceLabel = micLabel;
 
       const AudioCtx =
@@ -190,10 +207,7 @@ export class AudioRecorderService {
 
       let message = `Voice/ambient signal verified on "${micLabel}" (peak=${peak.toFixed(4)}, rms=${avgRms.toFixed(4)}).`;
       if (isSilent) {
-        const isOmenVirtual = /omen cam/i.test(micLabel);
-        message = isOmenVirtual
-          ? `"${micLabel}" returned 0.0000 digital silence (inactive virtual device). Switch microphone to "Microphone Array (AMD Audio Device)".`
-          : `"${micLabel}" returned pure digital silence (peak=0.0000). Check Windows mic privacy/mute switch or pick another microphone.`;
+        message = `"${micLabel}" returned pure digital silence (peak=0.0000). Check system/browser mic privacy or mute settings, or pick another microphone.`;
       } else if (isLowLevel) {
         message = `Low input signal on "${micLabel}" (peak=${peak.toFixed(4)}) — safe gain normalization will boost playback automatically.`;
       }
@@ -291,7 +305,13 @@ export class AudioRecorderService {
   ): Promise<CapturedAudioResult> {
     if (typeof window === 'undefined') {
       const url = URL.createObjectURL(rawBlob);
-      return { blob: rawBlob, url, duration: fallbackDuration, mimeType: rawMimeType };
+      return {
+        blob: rawBlob,
+        url,
+        duration: fallbackDuration,
+        mimeType: rawMimeType,
+        micLabel: this.activeDeviceLabel || undefined,
+      };
     }
 
     const AudioCtx =
@@ -300,7 +320,13 @@ export class AudioRecorderService {
 
     if (!AudioCtx) {
       const url = URL.createObjectURL(rawBlob);
-      return { blob: rawBlob, url, duration: fallbackDuration, mimeType: rawMimeType };
+      return {
+        blob: rawBlob,
+        url,
+        duration: fallbackDuration,
+        mimeType: rawMimeType,
+        micLabel: this.activeDeviceLabel || undefined,
+      };
     }
 
     let decodeCtx: AudioContext | null = null;
@@ -322,6 +348,7 @@ export class AudioRecorderService {
           peakAmplitude: 0,
           rmsAmplitude: 0,
           isSilent: true,
+          micLabel: this.activeDeviceLabel || undefined,
         };
       }
 
@@ -396,7 +423,13 @@ export class AudioRecorderService {
     } catch (err) {
       console.warn('[AudioRecorderService] Could not decode/normalize to WAV, preserving original blob:', err);
       const url = URL.createObjectURL(rawBlob);
-      return { blob: rawBlob, url, duration: fallbackDuration, mimeType: rawMimeType };
+      return {
+        blob: rawBlob,
+        url,
+        duration: fallbackDuration,
+        mimeType: rawMimeType,
+        micLabel: this.activeDeviceLabel || undefined,
+      };
     } finally {
       if (decodeCtx && decodeCtx.state !== 'closed') {
         decodeCtx.close().catch(() => {});
@@ -456,31 +489,13 @@ export class AudioRecorderService {
         }
       }
 
-      // Disable echoCancellation and WebRTC noiseSuppression so quiet laptop microphones retain natural voice gain
-      const audioConstraints: MediaTrackConstraints = {
-        echoCancellation: false,
-        noiseSuppression: false,
-        autoGainControl: true,
-      };
-      if (this.selectedDeviceId) {
-        audioConstraints.deviceId = { exact: this.selectedDeviceId };
-      }
-
-      try {
-        this.mediaStream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
-      } catch (constraintErr: any) {
-        if (constraintErr?.name === 'OverconstrainedError' && this.selectedDeviceId) {
-          this.selectedDeviceId = null;
-          this.mediaStream = await navigator.mediaDevices.getUserMedia({
-            audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true },
-          });
-        } else {
-          throw constraintErr;
-        }
-      }
+      this.mediaStream = await this.acquireAudioStream();
 
       const activeTrack = this.mediaStream.getAudioTracks()[0];
-      this.activeDeviceLabel = activeTrack?.label || 'Default Microphone';
+      if (!activeTrack) {
+        throw new Error('No active microphone audio track available.');
+      }
+      this.activeDeviceLabel = activeTrack.label || 'Default Microphone';
 
       const AudioCtx =
         window.AudioContext ||
@@ -565,11 +580,11 @@ export class AudioRecorderService {
           suggestion: 'Click the lock/mic icon in Chrome or Edge address bar to allow microphone access, then try again.',
           originalError: err,
         });
-      } else if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
+      } else if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError' || errName === 'OverconstrainedError') {
         callbacks.onError?.({
           type: 'service-unavailable',
-          message: 'No microphone found on this device.',
-          suggestion: 'Connect a microphone or headset, or use manual emergency typing.',
+          message: 'Selected or default microphone device is unavailable.',
+          suggestion: 'Connect a microphone or headset, select System Default Microphone, or use manual emergency typing.',
           originalError: err,
         });
       } else if (errName === 'NotReadableError' || errName === 'TrackStartError') {

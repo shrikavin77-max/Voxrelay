@@ -443,6 +443,7 @@ export const ParamedicEmergencyView: React.FC = () => {
         isTranscriptEdited: isTranscriptEdited || Object.keys(manualCorrections).length > 0,
         overrideFields: preFlightClinical?.fields,
         overrideData: preFlightClinical?.data,
+        overrideSourceMappings: preFlightClinical?.sourceMappings,
       });
       setLiveTranscript('');
       setManualCorrections({});
@@ -1035,7 +1036,12 @@ export const ParamedicEmergencyView: React.FC = () => {
               id="emergency-report-input"
               value={activeReportInput}
               onChange={(e) => {
-                setLiveTranscript(e.target.value);
+                const nextText = e.target.value;
+                setLiveTranscript(nextText);
+                if (!nextText.trim()) {
+                  setManualCorrections({});
+                  setIsEditingExtracted(false);
+                }
                 setIsTranscriptEdited(true);
                 setHasConfirmedCritical(false);
                 setHasConfirmedHandover(false);
@@ -1062,6 +1068,7 @@ export const ParamedicEmergencyView: React.FC = () => {
                   >
                     {speechDiagnostics.connectionStatus.toUpperCase()}
                   </span>
+                  {activeMicLabel ? ` • Mic: ${activeMicLabel}` : ''}
                 </span>
                 {speechDiagnostics.failureCategoryLabel && (
                   <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-bold shrink-0">
@@ -1193,7 +1200,9 @@ export const ParamedicEmergencyView: React.FC = () => {
                       onChange={(e) => selectMicDevice(e.target.value || null)}
                       className="flex-1 min-w-0 text-[10px] px-1.5 py-0.5 rounded border border-slate-300 bg-white text-slate-800"
                     >
-                      <option value="">System Default Microphone{activeMicLabel ? ` (${activeMicLabel})` : ''}</option>
+                      <option value="">
+                        System Default Microphone{!selectedMicDeviceId && activeMicLabel ? ` (${activeMicLabel})` : ''}
+                      </option>
                       {audioInputDevices.map((dev, idx) => (
                         <option key={dev.deviceId || idx} value={dev.deviceId}>
                           {dev.label || `Microphone ${idx + 1}`}
@@ -1201,6 +1210,12 @@ export const ParamedicEmergencyView: React.FC = () => {
                       ))}
                     </select>
                   </div>
+
+                  {activeMicLabel && (
+                    <div className="text-[10px] text-slate-600" data-testid="active-mic-label">
+                      Active Microphone: <strong className="text-slate-800">{activeMicLabel}</strong>
+                    </div>
+                  )}
 
                   {lastAudioMetrics && (
                     <div className="text-[10px] font-mono text-slate-700">
@@ -1568,7 +1583,14 @@ export const ParamedicEmergencyView: React.FC = () => {
               {renderDeliveryBadge(activeReport.status)}
               <button
                 type="button"
-                onClick={startNewCase}
+                onClick={() => {
+                  setManualCorrections({});
+                  setIsEditingExtracted(false);
+                  setIsTranscriptEdited(false);
+                  setHasConfirmedCritical(false);
+                  setHasConfirmedHandover(false);
+                  startNewCase();
+                }}
                 className="px-2 py-1 text-[10px] font-bold rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 cursor-pointer"
               >
                 New Case

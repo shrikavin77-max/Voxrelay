@@ -600,7 +600,7 @@ def check_speech_service_health() -> Dict[str, Any]:
 async def transcribe_audio_service(
     file_bytes: Optional[bytes] = None,
     file_path: Optional[str] = None,
-    language: str = "ta-IN",
+    language: str = "en-IN",
     demo_mode: bool = False,
     preferred_provider: Optional[str] = None,
     filename: str = "audio.wav",

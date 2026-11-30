@@ -145,68 +145,81 @@ def extract_clinical_entities(raw_text: str) -> Dict[str, Any]:
     }
 
     unclear_fields: List[str] = []
+    source_mappings: Dict[str, str] = {}
     sep = r'(?:\s*(?:is|was|of|:|=|-)\s*|\s+)'
 
     # 1. AGE EXTRACTION (Check uncertainty first)
     amb_age = re.search(
-        rf'\b(?:age|aged)\s*(?:is|:|=)?\s*{UNCERTAIN_QUALIFIER}\s*\w+|\b(?:around|about|approx(?:imately)?|maybe)\s+\d{{1,3}}\s*(?:year(?:s)?(?:\s*old)?|yo|y\/o)\b',
+        rf'\b(?:age|aged)\s*(?:is|:|=)?\s*{UNCERTAIN_QUALIFIER}\s*\w+|\b(?:around|about|approx(?:imately)?|maybe)\s+\d{{1,3}}\s*(?:(?:year|yr)s?(?:\s*old)?|yo|y\/o)\b',
         clean_text,
         re.IGNORECASE,
     )
     if amb_age:
+        amb_age_src = amb_age.group(0).strip()
         fields["age"] = {
             "value": None,
             "state": "unverified",
-            "sourceText": amb_age.group(0).strip(),
-            "note": f"Approximate age reported: '{amb_age.group(0).strip()}' (exact age unverified)",
+            "sourceText": amb_age_src,
+            "note": f"Approximate age reported: '{amb_age_src}' (exact age unverified)",
         }
         unclear_fields.append("age")
+        source_mappings["age"] = amb_age_src
     else:
         age_indic = re.search(
             r'(?:^|[^\d])(\d{1,3})\s*(?:வயது|வயசு|வருடம்|ஆண்டு|வருஷம்|साल|वर्ष|సంవత్సరా(?:లు|ల)?)|(?:வயது|வருடம்)\s*[:\-]?\s*(\d{1,3})',
             clean_text,
             re.IGNORECASE,
         )
-        age_ascii = re.search(
-            r'\b(?:age(?:\s*(?:is|:|=))?\s+)?(\d{1,3})\s*(?:year(?:s)?(?:\s*old)?|yo|y\/o|saal|vayathu|vayasu|samvatsarala)\b|\b(?:age\s*(?:is|:|=)?\s*(\d{1,3}))\b|^(\d{1,3})\s+(?:male|female|purush|mahila|aan|pen)\b',
-            normalized,
-            re.IGNORECASE,
+        age_ascii_pattern = (
+            r'\b(?:age(?:\s*(?:is|:|=))?\s+)?(\d{1,3})\s*(?:(?:year|yr)s?(?:\s*old)?|yo|y\/o|saal|vayathu|vayasu|samvatsarala)\b'
+            r'|\b(?:age\s*(?:is|:|=)?\s*(\d{1,3}))\b'
+            r'|^(\d{1,3})\s+(?:male|female|man|woman|boy|girl|purush|mahila|aan|pen)\b'
         )
-        age_match = age_indic or age_ascii
+        age_match = (
+            age_indic
+            or re.search(age_ascii_pattern, clean_text, re.IGNORECASE)
+            or re.search(age_ascii_pattern, normalized, re.IGNORECASE)
+        )
 
         if age_match:
             val_str = [g for g in age_match.groups() if g is not None][0]
             val = int(val_str)
+            age_src = age_match.group(0).strip()
             if 0 < val <= 125:
                 data["age"] = val
-                fields["age"] = {"value": val, "state": "confirmed", "sourceText": age_match.group(0).strip()}
+                fields["age"] = {"value": val, "state": "confirmed", "sourceText": age_src}
+                source_mappings["age"] = age_src
             else:
-                fields["age"] = {"value": None, "state": "unverified", "sourceText": age_match.group(0).strip(), "note": "Age out of range"}
+                fields["age"] = {"value": None, "state": "unverified", "sourceText": age_src, "note": "Age out of range"}
                 unclear_fields.append("age")
         else:
-            quick_start = re.search(r'^(\d{1,3})\s*(?:male|female|man|woman|purush|aan|ஆண்|பெண்)', clean_text, re.IGNORECASE)
+            quick_start = re.search(r'^(\d{1,3})\s*(?:male|female|man|woman|boy|girl|purush|aan|ஆண்|பெண்)', clean_text, re.IGNORECASE)
             if quick_start:
                 val = int(quick_start.group(1))
                 if 0 < val <= 125:
+                    quick_src = quick_start.group(0).strip()
                     data["age"] = val
-                    fields["age"] = {"value": val, "state": "confirmed", "sourceText": quick_start.group(0).strip()}
+                    fields["age"] = {"value": val, "state": "confirmed", "sourceText": quick_src}
+                    source_mappings["age"] = quick_src
 
     # 2. GENDER EXTRACTION
     gender_indic = re.search(r'(ஆண்(?:\s*நோயாளி)?|பெண்(?:\s*நோயாளி)?|पुरुष|महिला|పురుషుడు|స్త్రీ)', clean_text, re.IGNORECASE)
-    gender_ascii = re.search(r'\b(male|female|man|woman|purush(?:udu)?|mahila|aadmi|aurat|aan|pen|stree)\b', clean_text, re.IGNORECASE)
+    gender_ascii = re.search(r'\b(male|female|man|woman|boy|girl|purush(?:udu)?|mahila|aadmi|aurat|aan|pen|stree)\b', clean_text, re.IGNORECASE)
     gender_match = gender_indic or gender_ascii
 
     if gender_match:
         m = gender_match.group(1).lower()
-        if any(w in m for w in ['male', 'man', 'purush', 'purushudu', 'aadmi', 'aan', 'ஆண்', 'पुरुष', 'పురుషుడు']) and 'female' not in m and 'woman' not in m:
+        gender_src = gender_match.group(0)
+        if m in ('male', 'man', 'boy', 'purush', 'purushudu', 'aadmi', 'aan') or any(w in m for w in ['ஆண்', 'पुरुष', 'పురుషుడు']):
             data["gender"] = "male"
-            fields["gender"] = {"value": "male", "state": "confirmed", "sourceText": gender_match.group(0)}
-        elif any(w in m for w in ['female', 'woman', 'mahila', 'aurat', 'pen', 'stree', 'பெண்', 'महिला', 'స్త్రీ']):
+            fields["gender"] = {"value": "male", "state": "confirmed", "sourceText": gender_src}
+        elif m in ('female', 'woman', 'girl', 'mahila', 'aurat', 'pen', 'stree') or any(w in m for w in ['பெண்', 'महिला', 'స్త్రీ']):
             data["gender"] = "female"
-            fields["gender"] = {"value": "female", "state": "confirmed", "sourceText": gender_match.group(0)}
+            fields["gender"] = {"value": "female", "state": "confirmed", "sourceText": gender_src}
         else:
             data["gender"] = "other"
-            fields["gender"] = {"value": "other", "state": "confirmed", "sourceText": gender_match.group(0)}
+            fields["gender"] = {"value": "other", "state": "confirmed", "sourceText": gender_src}
+        source_mappings["gender"] = gender_src
 
     # 3. BLOOD PRESSURE (BP) — Check ambiguous/uncertain expressions FIRST
     amb_bp = re.search(
@@ -220,24 +233,26 @@ def extract_clinical_entities(raw_text: str) -> Dict[str, Any]:
         re.IGNORECASE,
     )
     if amb_bp:
+        amb_bp_src = amb_bp.group(0).strip()
         data["vitals"]["bp"] = None
         fields["bp"] = {
             "value": None,
             "state": "unverified",
-            "sourceText": amb_bp.group(0).strip(),
-            "note": f"Uncertain/ambiguous BP: '{amb_bp.group(0).strip()}' (exact value not confirmed; no number invented)",
+            "sourceText": amb_bp_src,
+            "note": f"Uncertain/ambiguous BP: '{amb_bp_src}' (exact value not confirmed; no number invented)",
         }
         unclear_fields.append("bp")
+        source_mappings["bp"] = amb_bp_src
     else:
         bp_match = (
             re.search(
                 r'(?:bp|blood\s*pressure|ratha\s*azhutham|rakatchap|பிபி|இரத்த\s*அழுத்தம்|ரத்த\s*அழுத்தம்|बीपी|బీపీ)?(?:\s*(?:is|of|:|=))?\s*(\d{2,3})\s*(?:\/|\s+over\s+|\s+by\s+|\s*க்கு\s*)\s*(\d{2,3})\s*(?:mmhg|irukku|உள்ளது)?',
-                normalized,
+                clean_text,
                 re.IGNORECASE,
             )
             or re.search(
-                r'(?:bp|blood\s*pressure|பிபி|இரத்த\s*அழுத்தம்|ரத்த\s*அழுத்தம்|बीपी|బీపీ)?(?:\s*(?:is|of|:|=))?\s*(\d{2,3})\s*(?:\/|\s+over\s+|\s+by\s+|\s*க்கு\s*)\s*(\d{2,3})',
-                clean_text,
+                r'(?:bp|blood\s*pressure|ratha\s*azhutham|rakatchap|பிபி|இரத்த\s*அழுத்தம்|ரத்த\s*அழுத்தம்|बीपी|బీపీ)?(?:\s*(?:is|of|:|=))?\s*(\d{2,3})\s*(?:\/|\s+over\s+|\s+by\s+|\s*க்கு\s*)\s*(\d{2,3})\s*(?:mmhg|irukku|உள்ளது)?',
+                normalized,
                 re.IGNORECASE,
             )
         )
@@ -247,12 +262,14 @@ def extract_clinical_entities(raw_text: str) -> Dict[str, Any]:
         ):
             sys_val = int(bp_match.group(1))
             dia_val = int(bp_match.group(2))
+            bp_src = bp_match.group(0).strip()
             if 40 <= sys_val <= 300 and 20 <= dia_val <= 200:
                 bp_str = f"{sys_val}/{dia_val}"
                 data["vitals"]["bp"] = bp_str
-                fields["bp"] = {"value": bp_str, "state": "confirmed", "sourceText": bp_match.group(0).strip()}
+                fields["bp"] = {"value": bp_str, "state": "confirmed", "sourceText": bp_src}
+                source_mappings["bp"] = bp_src
             else:
-                fields["bp"] = {"value": None, "state": "unverified", "sourceText": bp_match.group(0).strip(), "note": "BP out of physiological range"}
+                fields["bp"] = {"value": None, "state": "unverified", "sourceText": bp_src, "note": "BP out of physiological range"}
                 unclear_fields.append("bp")
 
     # 4. PULSE / HEART RATE
@@ -278,27 +295,28 @@ def extract_clinical_entities(raw_text: str) -> Dict[str, Any]:
         re.IGNORECASE,
     )
     if amb_pulse:
+        amb_pulse_src = amb_pulse.group(0).strip()
         data["vitals"]["pulse"] = None
         fields["pulse"] = {
             "value": None,
             "state": "unverified",
-            "sourceText": amb_pulse.group(0).strip(),
-            "note": f"Qualitative/uncertain pulse reported: '{amb_pulse.group(0).strip()}' (numerical rate unverified)",
+            "sourceText": amb_pulse_src,
+            "note": f"Qualitative/uncertain pulse reported: '{amb_pulse_src}' (numerical rate unverified)",
         }
         unclear_fields.append("pulse")
+        source_mappings["pulse"] = amb_pulse_src
     else:
-        pulse_match = re.search(
-            rf'(?:pulse(?:\s+rate)?|heart\s*rate|hr|பல்ஸ்|நாடித்துடிப்பு|நாடி|पल्स|नाड़ी|धड़कन|పల్స్|నాడి){sep}(\d{{2,3}})(?:\s*bpm)?',
-            normalized,
-            re.IGNORECASE,
-        )
+        pulse_pattern = rf'(?:pulse(?:\s+rate)?|heart\s*rate|hr|பல்ஸ்|நாடித்துடிப்பு|நாடி|पल्स|नाड़ी|धड़कन|పల్స్|నాడి){sep}(\d{{2,3}})(?:\s*bpm)?'
+        pulse_match = re.search(pulse_pattern, clean_text, re.IGNORECASE) or re.search(pulse_pattern, normalized, re.IGNORECASE)
         if pulse_match:
             pval = int(pulse_match.group(1))
+            pulse_src = pulse_match.group(0).strip()
             if 25 <= pval <= 250:
                 data["vitals"]["pulse"] = pval
-                fields["pulse"] = {"value": pval, "state": "confirmed", "sourceText": pulse_match.group(0).strip()}
+                fields["pulse"] = {"value": pval, "state": "confirmed", "sourceText": pulse_src}
+                source_mappings["pulse"] = pulse_src
             else:
-                fields["pulse"] = {"value": None, "state": "unverified", "sourceText": pulse_match.group(0).strip(), "note": "Pulse out of range"}
+                fields["pulse"] = {"value": None, "state": "unverified", "sourceText": pulse_src, "note": "Pulse out of range"}
                 unclear_fields.append("pulse")
 
     # 5. SpO2 / OXYGEN SATURATION
@@ -308,27 +326,28 @@ def extract_clinical_entities(raw_text: str) -> Dict[str, Any]:
         re.IGNORECASE,
     )
     if amb_spo2:
+        amb_spo2_src = amb_spo2.group(0).strip()
         data["vitals"]["spo2"] = None
         fields["spo2"] = {
             "value": None,
             "state": "unverified",
-            "sourceText": amb_spo2.group(0).strip(),
-            "note": f"Qualitative/uncertain oxygen reported: '{amb_spo2.group(0).strip()}' (exact percentage unverified)",
+            "sourceText": amb_spo2_src,
+            "note": f"Qualitative/uncertain oxygen reported: '{amb_spo2_src}' (exact percentage unverified)",
         }
         unclear_fields.append("spo2")
+        source_mappings["spo2"] = amb_spo2_src
     else:
-        spo2_match = re.search(
-            rf'(?:spo2|o2\s*sat(?:uration)?|oxygen\s*sat(?:uration)?|saturation|oxygen|ஆக்சிஜன்|ஆக்ஸிஜன்|ஆக்சிஜன்\s*அளவு){sep}(\d{{1,3}})\s*(?:%|percent)?',
-            normalized,
-            re.IGNORECASE,
-        )
+        spo2_pattern = rf'(?:spo2|o2\s*sat(?:uration)?|oxygen\s*sat(?:uration)?|saturation|oxygen|ஆக்சிஜன்|ஆக்ஸிஜன்|ஆக்சிஜன்\s*அளவு){sep}(\d{{1,3}})\s*(?:%|percent\b)?'
+        spo2_match = re.search(spo2_pattern, clean_text, re.IGNORECASE) or re.search(spo2_pattern, normalized, re.IGNORECASE)
         if spo2_match:
             sat_val = int(spo2_match.group(1))
+            spo2_src = spo2_match.group(0).strip()
             if 40 <= sat_val <= 100:
                 data["vitals"]["spo2"] = sat_val
-                fields["spo2"] = {"value": sat_val, "state": "confirmed", "sourceText": spo2_match.group(0).strip()}
+                fields["spo2"] = {"value": sat_val, "state": "confirmed", "sourceText": spo2_src}
+                source_mappings["spo2"] = spo2_src
             else:
-                fields["spo2"] = {"value": None, "state": "unverified", "sourceText": spo2_match.group(0).strip(), "note": "SpO2 out of range"}
+                fields["spo2"] = {"value": None, "state": "unverified", "sourceText": spo2_src, "note": "SpO2 out of range"}
                 unclear_fields.append("spo2")
 
     # 6. RESPIRATORY RATE (RR)
@@ -337,26 +356,27 @@ def extract_clinical_entities(raw_text: str) -> Dict[str, Any]:
         clean_text,
         re.IGNORECASE,
     )
-    rr_match = re.search(
-        rf'(?:rr|resp(?:iratory)?\s*rate|breathing\s+rate|சுவாச\s*வீதம்){sep}(\d{{1,2}})(?:\s*(?:/min|bpm|per\s*min(?:ute)?|breaths))?\b',
-        normalized,
-        re.IGNORECASE,
-    )
+    rr_pattern = rf'(?:rr|resp(?:iratory)?\s*rate|breathing\s+rate|சுவாச\s*வீதம்){sep}(\d{{1,2}})(?:\s*(?:/min|bpm|per\s*min(?:ute)?|breaths))?\b'
+    rr_match = re.search(rr_pattern, clean_text, re.IGNORECASE) or re.search(rr_pattern, normalized, re.IGNORECASE)
     if amb_rr and not rr_match:
+        amb_rr_src = amb_rr.group(0).strip()
         fields["respiratoryRate"] = {
             "value": None,
             "state": "unverified",
-            "sourceText": amb_rr.group(0).strip(),
+            "sourceText": amb_rr_src,
             "note": "Qualitative breathing/respiratory observation without confirmed numerical rate",
         }
         unclear_fields.append("respiratoryRate")
+        source_mappings["respiratory_rate"] = amb_rr_src
     elif rr_match:
         rr_val = int(rr_match.group(1))
+        rr_src = rr_match.group(0).strip()
         if 5 <= rr_val <= 80:
             data["vitals"]["respiratory_rate"] = rr_val
-            fields["respiratoryRate"] = {"value": rr_val, "state": "confirmed", "sourceText": rr_match.group(0).strip()}
+            fields["respiratoryRate"] = {"value": rr_val, "state": "confirmed", "sourceText": rr_src}
+            source_mappings["respiratory_rate"] = rr_src
         else:
-            fields["respiratoryRate"] = {"value": None, "state": "unverified", "sourceText": rr_match.group(0).strip(), "note": "Respiratory rate out of range"}
+            fields["respiratoryRate"] = {"value": None, "state": "unverified", "sourceText": rr_src, "note": "Respiratory rate out of range"}
             unclear_fields.append("respiratoryRate")
 
     # 7. CONSCIOUSNESS
@@ -371,6 +391,7 @@ def extract_clinical_entities(raw_text: str) -> Dict[str, Any]:
         if c_match:
             data["consciousness"] = val
             fields["consciousness"] = {"value": val, "state": "confirmed", "sourceText": c_match.group(0)}
+            source_mappings["consciousness"] = c_match.group(0)
             break
 
     # 8. INCIDENT TYPE
@@ -389,6 +410,7 @@ def extract_clinical_entities(raw_text: str) -> Dict[str, Any]:
         if i_match:
             data["incident_type"] = val
             fields["incidentType"] = {"value": val, "state": "confirmed", "sourceText": i_match.group(0)}
+            source_mappings["incident_type"] = i_match.group(0)
             break
 
     # 9. INJURY DESCRIPTION
@@ -398,7 +420,9 @@ def extract_clinical_entities(raw_text: str) -> Dict[str, Any]:
         (r'crush injury to right leg', 'crush injury to right leg'),
         (r'crush injury to left leg', 'crush injury to left leg'),
         (r'crush injury', 'crush injury'),
+        (r'(?:(?:severe|heavy|active)\s+)?bleeding\s+(?:in|from|on)\s+(?:the\s+)?(?:left|right)\s+hand\b', None),
         (r'bleeding from head', 'bleeding from head'),
+        (r'(?:(?:severe|heavy|active)\s+)?bleeding\s+(?:in|from|on)\s+(?:the\s+)?(?:(?:left|right)\s+)?(?:arm|leg|foot|finger|wrist|shoulder|head|face|chest|abdomen|neck|back|ear|nose|mouth)\b', None),
         (r'தலையில் பலத்த காயம்', 'severe head injury / trauma'),
         (r'இரத்தப்போக்கு', 'active bleeding'),
         (r'head injury', 'head injury'),
@@ -414,18 +438,42 @@ def extract_clinical_entities(raw_text: str) -> Dict[str, Any]:
         (r'open fracture to right femur', 'open fracture to right femur'),
         (r'open fracture', 'open fracture'),
         (r'closed fracture', 'closed fracture'),
+        (r'penetrating trauma to abdomen', 'penetrating trauma to abdomen'),
+        (r'stab wound', 'stab wound'),
+        (r'gunshot wound', 'gunshot wound'),
         (r'breathing difficulty', 'breathing difficulty'),
         (r'சுவாசக் கோளாறு', 'breathing difficulty'),
+        (r'unconscious', 'unconscious'),
+        (r'மயக்கம்', 'unconscious'),
+        (r'unresponsive', 'unresponsive'),
+        (r'severe burns', 'severe burns'),
         (r'chest pain reported|chest pain|மார்பு வலி', 'chest pain reported'),
     ]
     for pattern, label in injury_patterns:
-        if re.search(pattern, clean_text, re.IGNORECASE):
-            data["injury_condition"] = label
-            fields["injuryDescription"] = {"value": label, "state": "confirmed", "sourceText": label}
+        inj_match = re.search(pattern, clean_text, re.IGNORECASE) or re.search(pattern, normalized, re.IGNORECASE)
+        if inj_match:
+            exact_phrase = inj_match.group(0).strip()
+            resolved_label = label if label is not None else exact_phrase
+            data["injury_condition"] = resolved_label
+            fields["injuryDescription"] = {"value": resolved_label, "state": "confirmed", "sourceText": exact_phrase}
+            source_mappings["injury_condition"] = exact_phrase
             break
+
+    if not data["injury_condition"]:
+        general_match = re.search(
+            r'(?:male|female|man|woman|boy|girl|purush|aan|purushudu|accident|ரோடு\s*ஆக்சிடென்ட்|விபத்து)[,\s]+([^,]+?)[,\s]+(?:bp|blood|pulse|oxygen|eta|tourniquet|we are|இன்னும்)',
+            clean_text,
+            re.IGNORECASE,
+        )
+        if general_match and len(general_match.group(1).strip()) > 3:
+            found = general_match.group(1).strip()
+            data["injury_condition"] = found
+            fields["injuryDescription"] = {"value": found, "state": "confirmed", "sourceText": found}
+            source_mappings["injury_condition"] = found
 
     # 10. INTERVENTIONS
     interventions_found = []
+    intervention_sources = []
     intervention_patterns = [
         (r'tourniquet applied|tourniquet lagaya|tourniquet potrukom|டூர்னிகெட்|tourniquet vesaamu|tourniquet వేశాము|tourniquet', 'tourniquet applied'),
         (r'gave oxygen support|oxygen support|high flow oxygen|oxygen applied|oxygen diya|oxygen lagaya|oxygen koduthom|ஆக்சிஜன் கொடுக்கப்பட்டது|o2 started', 'oxygen support'),
@@ -437,13 +485,17 @@ def extract_clinical_entities(raw_text: str) -> Dict[str, Any]:
         (r'defibrillator delivered shock|defibrillation delivered', 'defibrillation delivered'),
     ]
     for pattern, label in intervention_patterns:
-        if re.search(pattern, clean_text, re.IGNORECASE) or re.search(pattern, normalized, re.IGNORECASE):
+        iv_match = re.search(pattern, clean_text, re.IGNORECASE) or re.search(pattern, normalized, re.IGNORECASE)
+        if iv_match:
             if label not in interventions_found:
                 interventions_found.append(label)
+                intervention_sources.append(iv_match.group(0).strip())
 
     if interventions_found:
         data["interventions"] = ", ".join(interventions_found)
-        fields["interventions"] = {"value": data["interventions"], "state": "confirmed", "sourceText": ", ".join(interventions_found)}
+        iv_src = ", ".join(intervention_sources)
+        fields["interventions"] = {"value": data["interventions"], "state": "confirmed", "sourceText": iv_src}
+        source_mappings["interventions"] = iv_src
 
     # 11. ETA IN MINUTES
     amb_eta = re.search(
@@ -452,30 +504,38 @@ def extract_clinical_entities(raw_text: str) -> Dict[str, Any]:
         re.IGNORECASE,
     )
     if amb_eta:
+        amb_eta_src = amb_eta.group(0).strip()
         fields["etaMinutes"] = {
             "value": None,
             "state": "unverified",
-            "sourceText": amb_eta.group(0).strip(),
+            "sourceText": amb_eta_src,
             "note": "Approximate/unqualified arrival time reported without confirmed minutes",
         }
         unclear_fields.append("etaMinutes")
+        source_mappings["eta_minutes"] = amb_eta_src
     else:
-        eta_match = re.search(
-            r'(?:eta|estimated\s+(?:time\s+of\s+)?arrival|arrival|reaching\s+in|we\s+are\s+reaching\s+in|reaching|reach|இன்னும்|வருகிறோம்|ईटीए|ईटीए|समय|ఈటీఏ)(?:\s*(?:is|in|:|=))?\s+(\d{1,3})\s*(?:min(?:ute)?s?(?:-ல|-la|-ல்)?|nimidam|nimishaalu|நிமிடம்|நிமிடங்கள்|நிமிடத்தில்|minute|मिनट|నిమిషాలు)?|\b(\d{1,3})\s*(?:min(?:ute)?s?(?:-ல|-la|-ல்)?|nimidam|nimishaalu|நிமிடம்|நிமிடங்கள்|நிமிடத்தில்|minute|मिनट|నిమిషాలు)\s*(?:out|away|eta|reach|reaching|மருத்துவமனைக்கு|வருகிறோம்|reach\s*ஆகுறோம்)?',
-            normalized,
-            re.IGNORECASE,
-        ) or re.search(
-            r'(?:eta|arrival|reaching|இன்னும்|ఈటీఏ)\s*[:\-]?\s*(\d{1,3})\s*(?:நிமிடத்தில்|నిమిషాలు|minutes|minute)?',
-            clean_text,
-            re.IGNORECASE,
+        eta_pattern = (
+            r'(?:eta|estimated\s+(?:time\s+of\s+)?arrival|arrival|reaching\s+in|we\s+are\s+reaching\s+in|reaching|reach|இன்னும்|வருகிறோம்|ईटीए|समय|ఈటీఏ)(?:\s*(?:is|in|:|=))?\s+(\d{1,3})\s*(?:min(?:ute)?s?(?:-ல|-la|-ல்)?|nimidam|nimishaalu|நிமிடம்|நிமிடங்கள்|நிமிடத்தில்|minute|मिनट|నిమిషాలు)?'
+            r'|\b(\d{1,3})\s*(?:min(?:ute)?s?(?:-ல|-la|-ல்)?|nimidam|nimishaalu|நிமிடம்|நிமிடங்கள்|நிமிடத்தில்|minute|मिनट|నిమిషాలు)\s*(?:out|away|eta|reach|reaching|மருத்துவமனைக்கு|வருகிறோம்|reach\s*ஆகுறோம்)?'
+        )
+        eta_match = (
+            re.search(eta_pattern, clean_text, re.IGNORECASE)
+            or re.search(eta_pattern, normalized, re.IGNORECASE)
+            or re.search(
+                r'(?:eta|arrival|reaching|இன்னும்|ఈటీఏ)\s*[:\-]?\s*(\d{1,3})\s*(?:நிமிடத்தில்|నిమిషాలు|minutes|minute)?',
+                clean_text,
+                re.IGNORECASE,
+            )
         )
 
         if eta_match:
             val_str = [g for g in eta_match.groups() if g is not None][0]
             val = int(val_str)
+            eta_src = eta_match.group(0).strip()
             if 0 <= val <= 180:
                 data["eta_minutes"] = val
-                fields["etaMinutes"] = {"value": val, "state": "confirmed", "sourceText": eta_match.group(0).strip()}
+                fields["etaMinutes"] = {"value": val, "state": "confirmed", "sourceText": eta_src}
+                source_mappings["eta_minutes"] = eta_src
 
     # Priority assessment
     priority = "URGENT"
@@ -504,6 +564,7 @@ def extract_clinical_entities(raw_text: str) -> Dict[str, Any]:
         "language": detected_lang,
         "fields": fields,
         "data": data,
+        "sourceMappings": source_mappings,
         "unclear_fields": unclear_fields,
         "priority": priority,
         "priority_reason": priority_reason,

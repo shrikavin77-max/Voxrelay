@@ -61,7 +61,7 @@ export class WebSpeechProvider implements ISpeechRecognitionProvider {
   private committedTranscript = '';
   private sessionFinalTranscript = '';
   private lastInterimTranscript = '';
-  private currentLanguage: LanguageCode = 'ta-IN';
+  private currentLanguage: LanguageCode = 'en-IN';
   private callbacks: SpeechRecognitionCallbacks = {};
   private enableTanglish = true;
   private restartTimeout: number | null = null;
@@ -73,7 +73,7 @@ export class WebSpeechProvider implements ISpeechRecognitionProvider {
   private diagnostics: SpeechDiagnostics = {
     provider: 'webspeech',
     providerName: 'Browser Web Speech API',
-    language: 'ta-IN',
+    language: 'en-IN',
     connectionStatus: 'idle',
     recognitionStarted: false,
     audioStarted: false,

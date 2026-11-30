@@ -30,7 +30,7 @@ export class WisprApiProvider implements ISpeechRecognitionProvider {
   private diagnostics: SpeechDiagnostics = {
     provider: 'wispr_api',
     providerName: 'Wispr Voice Interface API',
-    language: 'ta-IN',
+    language: 'en-IN',
     connectionStatus: 'disabled',
     recognitionStarted: false,
     audioStarted: false,

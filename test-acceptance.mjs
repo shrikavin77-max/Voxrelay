@@ -325,6 +325,111 @@ assert(
   'Pulse Case 8: Unspoken pulse marked MISSING with null value'
 );
 
+// -------------------------------------------------------------
+// PART 6: CLINICAL DEMOGRAPHICS, BLEEDING & NON-CARRYOVER REGRESSION TESTS
+// -------------------------------------------------------------
+console.log('\n--- PART 6: DEMOGRAPHICS, HAND BLEEDING & NON-CARRYOVER REGRESSION ---');
+
+// Regression 1: "25 yr old girl, bleeding in left hand"
+const reg1Text = '25 yr old girl, bleeding in left hand';
+const reg1 = parser.parseTranscript(reg1Text);
+assert(reg1.fields.age.value === 25 && reg1.fields.age.state === 'confirmed', 'Reg 1: "25 yr old" extracted as age 25');
+assert(reg1.fields.gender.value === 'female' && reg1.fields.gender.state === 'confirmed', 'Reg 1: "girl" extracted as female');
+assert(reg1.fields.injuryDescription.value === 'bleeding in left hand', 'Reg 1: "bleeding in left hand" extracted');
+assert(reg1.sourceMappings.age === '25 yr old', 'Reg 1: sourceMappings.age preserves exact "25 yr old"');
+assert(reg1.sourceMappings.gender === 'girl', 'Reg 1: sourceMappings.gender preserves exact "girl"');
+assert(reg1.sourceMappings.injury_condition === 'bleeding in left hand', 'Reg 1: sourceMappings.injury_condition preserves exact "bleeding in left hand"');
+assert(
+  reg1.data.vitals.bp === null &&
+    reg1.fields.bp.state === 'missing' &&
+    reg1.data.vitals.pulse === null &&
+    reg1.fields.pulse.state === 'missing' &&
+    reg1.data.vitals.spo2 === null &&
+    reg1.fields.spo2.state === 'missing' &&
+    reg1.data.eta_minutes === null &&
+    reg1.fields.etaMinutes.state === 'missing',
+  'Reg 1: Missing BP, pulse, SpO2, ETA are not invented'
+);
+
+// Regression 2: "30 years old woman, bleeding from right hand"
+const reg2Text = '30 years old woman, bleeding from right hand';
+const reg2 = parser.parseTranscript(reg2Text);
+assert(reg2.fields.age.value === 30 && reg2.fields.age.state === 'confirmed', 'Reg 2: "30 years old" extracted as age 30');
+assert(reg2.fields.gender.value === 'female' && reg2.fields.gender.state === 'confirmed', 'Reg 2: "woman" extracted as female');
+assert(reg2.fields.injuryDescription.value === 'bleeding from right hand', 'Reg 2: "bleeding from right hand" extracted');
+assert(reg2.sourceMappings.age === '30 years old', 'Reg 2: sourceMappings.age preserves exact "30 years old"');
+assert(reg2.sourceMappings.gender === 'woman', 'Reg 2: sourceMappings.gender preserves exact "woman"');
+assert(reg2.sourceMappings.injury_condition === 'bleeding from right hand', 'Reg 2: sourceMappings.injury_condition preserves exact "bleeding from right hand"');
+assert(
+  reg2.data.vitals.bp === null &&
+    reg2.data.vitals.pulse === null &&
+    reg2.data.vitals.spo2 === null &&
+    reg2.data.eta_minutes === null,
+  'Reg 2: Missing vitals and ETA remain null'
+);
+
+// Regression 3: "45 year old male, bleeding in left hand"
+const reg3Text = '45 year old male, bleeding in left hand';
+const reg3 = parser.parseTranscript(reg3Text);
+assert(reg3.fields.age.value === 45 && reg3.fields.age.state === 'confirmed', 'Reg 3: "45 year old" extracted as age 45');
+assert(reg3.fields.gender.value === 'male' && reg3.fields.gender.state === 'confirmed', 'Reg 3: "male" extracted as male');
+assert(reg3.fields.injuryDescription.value === 'bleeding in left hand', 'Reg 3: "bleeding in left hand" extracted');
+assert(reg3.sourceMappings.age === '45 year old', 'Reg 3: sourceMappings.age preserves exact "45 year old"');
+assert(reg3.sourceMappings.gender === 'male', 'Reg 3: sourceMappings.gender preserves exact "male"');
+assert(reg3.sourceMappings.injury_condition === 'bleeding in left hand', 'Reg 3: sourceMappings.injury_condition preserves exact "bleeding in left hand"');
+assert(
+  reg3.data.vitals.bp === null &&
+    reg3.data.vitals.pulse === null &&
+    reg3.data.vitals.spo2 === null &&
+    reg3.data.eta_minutes === null,
+  'Reg 3: Missing vitals and ETA remain null'
+);
+
+// Regression 4: Additional age/gender/bleeding variants ("yrs old", "boy", "man", "bleeding on the right hand")
+const reg4a = parser.parseTranscript('25 yrs old boy, bleeding on the right hand');
+assert(
+  reg4a.fields.age.value === 25 &&
+    reg4a.sourceMappings.age === '25 yrs old' &&
+    reg4a.fields.gender.value === 'male' &&
+    reg4a.sourceMappings.gender === 'boy' &&
+    reg4a.fields.injuryDescription.value === 'bleeding on the right hand' &&
+    reg4a.sourceMappings.injury_condition === 'bleeding on the right hand',
+  'Reg 4a: "25 yrs old boy, bleeding on the right hand" extracted with exact sourceMappings'
+);
+const reg4b = parser.parseTranscript('50 yrs old man, bleeding on left hand');
+assert(
+  reg4b.fields.age.value === 50 &&
+    reg4b.fields.gender.value === 'male' &&
+    reg4b.sourceMappings.gender === 'man' &&
+    reg4b.fields.injuryDescription.value === 'bleeding on left hand',
+  'Reg 4b: "50 yrs old man, bleeding on left hand" extracted'
+);
+
+// Regression 5: New patient report after a previous male patient report must NOT carry over demographics
+const prevMaleReport = parser.parseTranscript('62 year old male, chest pain, BP 130/85, pulse 94, SpO2 96, ETA 5 minutes');
+const newPatientNoDemo = parser.parseTranscript('bleeding from right hand');
+assert(
+  prevMaleReport.data.age === 62 &&
+    prevMaleReport.data.gender === 'male' &&
+    newPatientNoDemo.data.age === null &&
+    newPatientNoDemo.fields.age.state === 'missing' &&
+    newPatientNoDemo.data.gender === null &&
+    newPatientNoDemo.fields.gender.state === 'missing' &&
+    newPatientNoDemo.data.vitals.bp === null &&
+    newPatientNoDemo.data.vitals.pulse === null &&
+    newPatientNoDemo.data.vitals.spo2 === null &&
+    newPatientNoDemo.data.eta_minutes === null &&
+    newPatientNoDemo.data.injury_condition === 'bleeding from right hand',
+  'Reg 5: New patient report after previous male report does not carry over age, gender, or vitals'
+);
+const newFemaleAfterMale = parser.parseTranscript('25 yr old girl, bleeding in left hand');
+assert(
+  newFemaleAfterMale.data.age === 25 &&
+    newFemaleAfterMale.data.gender === 'female' &&
+    newFemaleAfterMale.data.vitals.bp === null,
+  'Reg 5b: New female patient report after male report extracts 25/female cleanly'
+);
+
 console.log(`\n================================================================`);
 console.log(`RESULTS: ${passed} / ${total} VERIFICATIONS PASSED (100%)`);
 console.log(`================================================================\n`);

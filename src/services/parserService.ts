@@ -236,16 +236,17 @@ export class ClinicalParserService {
           eta_minutes: null,
         };
 
-    const fields: ExtractedReportFields = options?.previousFields
-      ? JSON.parse(JSON.stringify(options.previousFields))
-      : this.createDefaultFields();
+    const fields: ExtractedReportFields =
+      isDelta && options?.previousFields
+        ? JSON.parse(JSON.stringify(options.previousFields))
+        : this.createDefaultFields();
 
     const sourceMappings: SourceMappings = {};
     const unclear_fields: string[] = [];
 
     // --- 1. AGE EXTRACTION ---
     const ambAgeRegex = new RegExp(
-      `\\b(?:age|aged)\\s*(?:is|:|=)?\\s*${UNCERTAIN_QUALIFIER}\\s*\\w+|\\b(?:around|about|approx(?:imately)?|maybe)\\s+\\d{1,3}\\s*(?:year(?:s)?(?:\\s*old)?|yo|y\\/o)\\b`,
+      `\\b(?:age|aged)\\s*(?:is|:|=)?\\s*${UNCERTAIN_QUALIFIER}\\s*\\w+|\\b(?:around|about|approx(?:imately)?|maybe)\\s+\\d{1,3}\\s*(?:(?:year|yr)s?(?:\\s*old)?|yo|y\\/o)\\b`,
       'i'
     );
     const ambAgeMatch = cleanText.match(ambAgeRegex);
@@ -260,11 +261,12 @@ export class ClinicalParserService {
       sourceMappings.age = ambAgeMatch[0].trim();
     } else {
       const ageAsciiRegex =
-        /\b(?:age(?:\s*(?:is|:|=))?\s+)?(\d{1,3})\s*(?:year(?:s)?(?:\s*old)?|yo|y\/o|saal|vayathu|vayasu|samvatsarala)\b|\b(?:age\s*(?:is|:|=)?\s*(\d{1,3}))\b|^(\d{1,3})\s+(?:male|female|purush|mahila|aan|pen)\b/i;
+        /\b(?:age(?:\s*(?:is|:|=))?\s+)?(\d{1,3})\s*(?:(?:year|yr)s?(?:\s*old)?|yo|y\/o|saal|vayathu|vayasu|samvatsarala)\b|\b(?:age\s*(?:is|:|=)?\s*(\d{1,3}))\b|^(\d{1,3})\s+(?:male|female|man|woman|boy|girl|purush|mahila|aan|pen)\b/i;
       const ageIndicRegex =
         /(?:^|[^\d])(\d{1,3})\s*(?:வயது|வயசு|வருடம்|ஆண்டு|வருஷம்|साल|वर्ष|సంవత్సరా(?:లు|ల)?)|(?:வயது|வருடம்)\s*[:-]?\s*(\d{1,3})/i;
 
-      const ageMatch = cleanText.match(ageIndicRegex) || normalized.match(ageAsciiRegex);
+      const ageMatch =
+        cleanText.match(ageIndicRegex) || cleanText.match(ageAsciiRegex) || normalized.match(ageAsciiRegex);
       if (ageMatch) {
         const val = parseInt(ageMatch[1] || ageMatch[2] || ageMatch[3], 10);
         if (val > 0 && val <= 125) {
@@ -276,7 +278,7 @@ export class ClinicalParserService {
           fields.age = { value: null, state: 'unverified', sourceText: ageMatch[0].trim(), note: 'Age out of physiological range' };
         }
       } else {
-        const quickStartMatch = cleanText.match(/^(\d{1,3})\s*(?:male|female|man|woman|purush|aan|ஆண்|பெண்)/i);
+        const quickStartMatch = cleanText.match(/^(\d{1,3})\s*(?:male|female|man|woman|boy|girl|purush|aan|ஆண்|பெண்)/i);
         if (quickStartMatch) {
           const val = parseInt(quickStartMatch[1], 10);
           if (val > 0 && val <= 125) {
@@ -289,13 +291,13 @@ export class ClinicalParserService {
     }
 
     // --- 2. GENDER EXTRACTION ---
-    const genderAsciiRegex = /\b(male|female|man|woman|purush(?:udu)?|mahila|aadmi|aurat|aan|pen|stree)\b/i;
+    const genderAsciiRegex = /\b(male|female|man|woman|boy|girl|purush(?:udu)?|mahila|aadmi|aurat|aan|pen|stree)\b/i;
     const genderIndicRegex = /(ஆண்(?:\s*நோயாளி)?|பெண்(?:\s*நோயாளி)?|पुरुष|महिला|పురుషుడు|స్త్రీ)/i;
     const genderMatch = cleanText.match(genderIndicRegex) || cleanText.match(genderAsciiRegex);
     if (genderMatch) {
       const matched = genderMatch[1].toLowerCase();
       if (
-        ['male', 'man', 'purush', 'purushudu', 'aadmi', 'aan'].includes(matched) ||
+        ['male', 'man', 'boy', 'purush', 'purushudu', 'aadmi', 'aan'].includes(matched) ||
         matched.includes('ஆண்') ||
         matched.includes('पुरुष') ||
         matched.includes('పురుషుడు')
@@ -303,7 +305,7 @@ export class ClinicalParserService {
         data.gender = 'male';
         fields.gender = { value: 'male', state: 'confirmed', sourceText: genderMatch[0] };
       } else if (
-        ['female', 'woman', 'mahila', 'aurat', 'pen', 'stree'].includes(matched) ||
+        ['female', 'woman', 'girl', 'mahila', 'aurat', 'pen', 'stree'].includes(matched) ||
         matched.includes('பெண்') ||
         matched.includes('महिला') ||
         matched.includes('స్త్రీ')
@@ -340,7 +342,7 @@ export class ClinicalParserService {
     } else {
       const bpRegex =
         /(?:bp|blood\s*pressure|ratha\s*azhutham|rakatchap|பிபி|இரத்த\s*அழுத்தம்|ரத்த\s*அழுத்தம்|बीपी|బీపీ)?(?:\s*(?:is|of|:|=))?\s*(\d{2,3})\s*(?:\/|\s+over\s+|\s+by\s+|\s*க்கு\s*)\s*(\d{2,3})\s*(?:mmhg|irukku|உள்ளது)?/i;
-      const bpMatch = normalized.match(bpRegex) || cleanText.match(bpRegex);
+      const bpMatch = cleanText.match(bpRegex) || normalized.match(bpRegex);
       if (
         bpMatch &&
         (bpMatch[0].toLowerCase().includes('bp') ||
@@ -405,7 +407,7 @@ export class ClinicalParserService {
       sourceMappings.pulse = ambPulseMatch[0].trim();
     } else {
       const pulseRegex = new RegExp(`${pulseKeyword}${FIELD_SEP}(\\d{2,3})(?:\\s*bpm)?`, 'i');
-      const pulseMatch = normalized.match(pulseRegex) || cleanText.match(pulseRegex);
+      const pulseMatch = cleanText.match(pulseRegex) || normalized.match(pulseRegex);
       if (pulseMatch) {
         const pVal = parseInt(pulseMatch[1], 10);
         if (pVal >= 25 && pVal <= 240) {
@@ -437,10 +439,10 @@ export class ClinicalParserService {
       sourceMappings.spo2 = ambSpo2Match[0].trim();
     } else {
       const spo2Regex = new RegExp(
-        `(?:spo2|o2\\s*sat(?:uration)?|oxygen\\s*sat(?:uration)?|saturation|oxygen|ஆக்சிஜன்|ஆக்ஸிஜன்|ஆக்சிஜன்\\s*அளவு)${FIELD_SEP}(\\d{1,3})\\s*(?:%|percent)?\\b`,
+        `(?:spo2|o2\\s*sat(?:uration)?|oxygen\\s*sat(?:uration)?|saturation|oxygen|ஆக்சிஜன்|ஆக்ஸிஜன்|ஆக்சிஜன்\\s*அளவு)${FIELD_SEP}(\\d{1,3})\\s*(?:%|percent\\b)?`,
         'i'
       );
-      const spo2Match = normalized.match(spo2Regex) || cleanText.match(spo2Regex);
+      const spo2Match = cleanText.match(spo2Regex) || normalized.match(spo2Regex);
       if (spo2Match) {
         const satVal = parseInt(spo2Match[1], 10);
         if (satVal >= 40 && satVal <= 100) {
@@ -463,7 +465,7 @@ export class ClinicalParserService {
       `(?:rr|resp(?:iratory)?\\s*rate|breathing(?:\\s+rate)?|சுவாச\\s*வீதம்)${FIELD_SEP}(\\d{1,2})(?:\\s*(?:/min|bpm|per\\s*min(?:ute)?|breaths))?\\b`,
       'i'
     );
-    const rrMatch = normalized.match(rrRegex);
+    const rrMatch = cleanText.match(rrRegex) || normalized.match(rrRegex);
     const ambRrMatch = cleanText.match(ambRrRegex);
     if (rrMatch) {
       const rrVal = parseInt(rrMatch[1], 10);
@@ -483,6 +485,7 @@ export class ClinicalParserService {
         note: 'Respiratory distress / qualitative breathing reported without confirmed numerical rate',
       };
       unclear_fields.push('respiratoryRate');
+      sourceMappings.respiratory_rate = ambRrMatch[0].trim();
     }
 
     // --- 7. CONSCIOUSNESS STATUS ---
@@ -524,13 +527,15 @@ export class ClinicalParserService {
     }
 
     // --- 9. INJURY / CONDITION DESCRIPTION ---
-    const injuryPatterns = [
+    const injuryPatterns: Array<{ pattern: string; label?: string; useMatchAsLabel?: boolean }> = [
       { pattern: 'severe crush injury to right leg', label: 'severe crush injury to right leg' },
       { pattern: 'severe crush injury to left leg', label: 'severe crush injury to left leg' },
       { pattern: 'crush injury to right leg', label: 'crush injury to right leg' },
       { pattern: 'crush injury to left leg', label: 'crush injury to left leg' },
       { pattern: 'crush injury', label: 'crush injury' },
+      { pattern: '(?:(?:severe|heavy|active)\\s+)?bleeding\\s+(?:in|from|on)\\s+(?:the\\s+)?(?:left|right)\\s+hand\\b', useMatchAsLabel: true },
       { pattern: 'bleeding from head', label: 'bleeding from head' },
+      { pattern: '(?:(?:severe|heavy|active)\\s+)?bleeding\\s+(?:in|from|on)\\s+(?:the\\s+)?(?:(?:left|right)\\s+)?(?:arm|leg|foot|finger|wrist|shoulder|head|face|chest|abdomen|neck|back|ear|nose|mouth)\\b', useMatchAsLabel: true },
       { pattern: 'தலையில் பலத்த காயம்', label: 'severe head injury / trauma' },
       { pattern: 'இரத்தப்போக்கு', label: 'active bleeding' },
       { pattern: 'head injury', label: 'head injury' },
@@ -562,17 +567,20 @@ export class ClinicalParserService {
 
     for (const inj of injuryPatterns) {
       const regex = new RegExp(inj.pattern, 'i');
-      if (regex.test(cleanText) || regex.test(normalized)) {
-        data.injury_condition = inj.label;
-        fields.injuryDescription = { value: inj.label, state: 'confirmed', sourceText: inj.pattern };
-        sourceMappings.injury_condition = inj.pattern;
+      const match = cleanText.match(regex) || normalized.match(regex);
+      if (match) {
+        const exactPhrase = match[0].trim();
+        const resolvedLabel = inj.useMatchAsLabel ? exactPhrase : (inj.label || exactPhrase);
+        data.injury_condition = resolvedLabel;
+        fields.injuryDescription = { value: resolvedLabel, state: 'confirmed', sourceText: exactPhrase };
+        sourceMappings.injury_condition = exactPhrase;
         break;
       }
     }
 
     if (!data.injury_condition && !isDelta) {
       const generalMatch = cleanText.match(
-        /(?:male|female|purush|aan|purushudu|accident|ரோடு\s*ஆக்சிடென்ட்|விபத்து)[,\s]+([^,]+?)[,\s]+(?:bp|blood|pulse|oxygen|eta|tourniquet|we are|இன்னும்)/i
+        /(?:male|female|man|woman|boy|girl|purush|aan|purushudu|accident|ரோடு\s*ஆக்சிடென்ட்|விபத்து)[,\s]+([^,]+?)[,\s]+(?:bp|blood|pulse|oxygen|eta|tourniquet|we are|இன்னும்)/i
       );
       if (generalMatch && generalMatch[1].trim().length > 3) {
         const found = generalMatch[1].trim();
@@ -627,13 +635,15 @@ export class ClinicalParserService {
 
     for (const item of interventionPatterns) {
       const regex = new RegExp(item.kw, 'i');
-      if (regex.test(normalized) || regex.test(cleanText)) {
+      const match = cleanText.match(regex) || normalized.match(regex);
+      if (match) {
+        const exactPhrase = match[0].trim();
         if (!data.interventions) {
           data.interventions = item.label;
-          sourceMappings.interventions = item.kw;
+          sourceMappings.interventions = exactPhrase;
         } else if (!data.interventions.toLowerCase().includes(item.label.toLowerCase())) {
           data.interventions += `, ${item.label}`;
-          sourceMappings.interventions += `, ${item.kw}`;
+          sourceMappings.interventions += `, ${exactPhrase}`;
         }
       }
     }
@@ -655,10 +665,11 @@ export class ClinicalParserService {
         note: 'Paramedic reported approximate/imminent arrival without confirmed minutes',
       };
       unclear_fields.push('etaMinutes');
+      sourceMappings.eta_minutes = ambEtaMatch[0].trim();
     } else {
       const etaRegex =
         /(?:eta|estimated\s+(?:time\s+of\s+)?arrival|arrival|reaching\s+in|we\s+are\s+reaching\s+in|reaching|reach|இன்னும்|வருகிறோம்|ईटीए|समय|ఈటీఏ)(?:\s*(?:is|in|:|=))?\s+(\d{1,3})\s*(?:min(?:ute)?s?(?:-ல|-la|-ல்)?|nimidam|nimishaalu|நிமிடம்|நிமிடங்கள்|நிமிடத்தில்|minute|मिनट|నిమిషాలు)?|\b(\d{1,3})\s*(?:min(?:ute)?s?(?:-ல|-la|-ல்)?|nimidam|nimishaalu|நிமிடம்|நிமிடங்கள்|நிமிடத்தில்|minute|मिनट|నిమిషాలు)\s*(?:out|away|eta|reach|reaching|மருத்துவமனைக்கு|வருகிறோம்|reach\s*ஆகுறோம்)?/i;
-      const etaMatch = normalized.match(etaRegex) || cleanText.match(etaRegex);
+      const etaMatch = cleanText.match(etaRegex) || normalized.match(etaRegex);
 
       if (etaMatch) {
         const etaVal = parseInt(etaMatch[1] || etaMatch[2], 10);

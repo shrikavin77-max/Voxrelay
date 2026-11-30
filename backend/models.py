@@ -14,7 +14,7 @@ class ReportCreateRequest(BaseModel):
     ambulance_id: Optional[str] = "Ambulance-108 (Rapid Unit)"
     paramedic_name: Optional[str] = "Duty Paramedic"
     hospital_destination: Optional[str] = "City Trauma Apex Command"
-    speech_language: Optional[str] = "ta-IN"
+    speech_language: Optional[str] = "en-IN"
     speech_provider: Optional[str] = "webspeech"
     is_transcript_edited: Optional[bool] = False
     audio_duration_seconds: Optional[float] = None
@@ -67,7 +67,7 @@ class FollowUpRequest(BaseModel):
 
 class NlpExtractRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=20000, description="Emergency report text to parse")
-    language: Optional[str] = "ta-IN"
+    language: Optional[str] = "en-IN"
     use_llm: Optional[bool] = False
 
 

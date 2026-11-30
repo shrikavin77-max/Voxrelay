@@ -333,7 +333,7 @@ export const SpeechTestBench: React.FC = () => {
                     : 'bg-slate-800 text-slate-400 hover:text-slate-200'
                 }`}
               >
-                Web Speech API (ta-IN)
+                Web Speech API ({language})
               </button>
               <button
                 type="button"
@@ -375,7 +375,7 @@ export const SpeechTestBench: React.FC = () => {
           {/* Pre-recording Language Selector */}
           <div className="flex items-center gap-1.5">
             <span className="text-slate-400 font-medium text-[11px]">Pre-recording Language:</span>
-            {(['ta-IN', 'en-IN', 'hi-IN', 'te-IN'] as LanguageCode[]).map((code) => (
+            {(['en-IN', 'ta-IN', 'hi-IN', 'te-IN', 'ta-EN'] as LanguageCode[]).map((code) => (
               <button
                 key={code}
                 type="button"
@@ -386,7 +386,15 @@ export const SpeechTestBench: React.FC = () => {
                     : 'bg-slate-800/80 text-slate-400 hover:text-slate-200'
                 }`}
               >
-                {code === 'ta-IN' ? 'தமிழ்' : code === 'hi-IN' ? 'हिंदी' : code === 'te-IN' ? 'తెలుగు' : 'English'}
+                {code === 'ta-IN'
+                  ? 'தமிழ்'
+                  : code === 'hi-IN'
+                  ? 'हिंदी'
+                  : code === 'te-IN'
+                  ? 'తెలుగు'
+                  : code === 'ta-EN'
+                  ? 'Tanglish'
+                  : 'English'}
               </button>
             ))}
           </div>

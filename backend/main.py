@@ -327,7 +327,7 @@ async def speech_service_health():
 @app.post("/api/speech/transcribe")
 async def transcribe_audio_endpoint(
     audio_file: UploadFile = File(...),
-    language: str = Form("ta-IN"),
+    language: str = Form("en-IN"),
     demo_mode: bool = Form(False),
     provider: Optional[str] = Form(None),
 ):

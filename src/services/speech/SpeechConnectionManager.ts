@@ -233,7 +233,7 @@ export class SpeechConnectionManager {
     } = {}
   ): Promise<{ transcript: string; isDemo: boolean; provider: string; recordId: string }> {
     const maxRetries = options.maxRetries ?? 2;
-    const isDemo = options.isDemoOverride ?? this.isDemoMode;
+    const isDemo = options.isDemoOverride === true;
 
     let record: QueuedAudioRecord;
     if (options.recordId) {

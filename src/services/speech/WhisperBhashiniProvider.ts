@@ -30,17 +30,17 @@ export class WhisperBhashiniProvider implements ISpeechRecognitionProvider {
     supportsBatchAudio: true,
     requiresBackendCredentials: true,
     isEnabled: true,
-    supportedLanguages: ['ta-IN', 'en-IN', 'hi-IN', 'te-IN'],
+    supportedLanguages: ['en-IN', 'ta-IN', 'ta-EN', 'hi-IN', 'te-IN'],
   };
 
   private config: WhisperBhashiniConfig;
   private isListening = false;
   private callbacks: SpeechRecognitionCallbacks = {};
-  private currentLanguage: LanguageCode = 'ta-IN';
+  private currentLanguage: LanguageCode = 'en-IN';
   private diagnostics: SpeechDiagnostics = {
     provider: 'whisper_bhashini',
     providerName: 'Server ASR (Bhashini / Whisper)',
-    language: 'ta-IN',
+    language: 'en-IN',
     connectionStatus: 'idle',
     recognitionStarted: false,
     audioStarted: false,
